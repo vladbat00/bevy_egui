@@ -78,5 +78,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let texture_color_gamma = gamma_from_linear_rgba(texture_color_linear);
     let color_gamma = texture_color_gamma * in.color;
 
+    // Gamma targets must blend the premultiplied colors in gamma space too.
+    @if(GAMMA_FRAMEBUFFER) {
+    return color_gamma;
+    }
+    @else {
     return vec4<f32>(linear_from_gamma_rgb(color_gamma.rgb), color_gamma.a);
+    }
 }

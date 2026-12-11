@@ -30,7 +30,6 @@ use bevy_render::{
 };
 use bytemuck::cast_slice;
 use itertools::Itertools;
-use wgpu_types::TextureFormat;
 
 /// Extracted Egui settings.
 #[derive(Resource, Deref, DerefMut, Default)]
@@ -269,26 +268,19 @@ pub fn queue_pipelines_system(
     pipeline_cache: Res<PipelineCache>,
     mut specialized_pipelines: ResMut<SpecializedRenderPipelines<EguiPipeline>>,
     egui_pipeline: Res<EguiPipeline>,
-    egui_views: Query<&EguiViewTarget, With<ExtractedView>>,
-    camera_views: Query<(&MainEntity, &ExtractedCamera)>,
+    egui_views: Query<&ExtractedView, With<EguiViewTarget>>,
 ) {
     let pipelines: HashMap<MainEntity, CachedRenderPipelineId> = egui_views
         .iter()
-        .filter_map(|egui_camera_view| {
-            let (main_entity, extracted_camera) = camera_views.get(egui_camera_view.0).ok()?;
-
+        .map(|view| {
             let pipeline_id = specialized_pipelines.specialize(
                 &pipeline_cache,
                 &egui_pipeline,
                 EguiPipelineKey {
-                    target_format: if extracted_camera.hdr {
-                        TextureFormat::Rgba16Float
-                    } else {
-                        TextureFormat::Rgba8UnormSrgb
-                    },
+                    target_format: view.target_format,
                 },
             );
-            Some((*main_entity, pipeline_id))
+            (view.retained_view_entity.main_entity, pipeline_id)
         })
         .collect();
 

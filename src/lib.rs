@@ -1266,7 +1266,8 @@ impl Plugin for EguiPlugin {
                     // Seems to be just the set to add/remove nodes, as it'll run before
                     // `RenderSystems::ExtractCommands` where render nodes get updated.
                     ExtractSchedule,
-                    render::extract_egui_camera_view_system,
+                    render::extract_egui_camera_view_system
+                        .after(bevy_render::camera::extract_cameras),
                 )
                 .add_systems(
                     Render,
