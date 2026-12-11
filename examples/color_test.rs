@@ -84,7 +84,7 @@ fn setup_system(
     // Disable the automatic creation of a primary context to set it up manually for the camera we need.
     egui_global_settings.auto_create_primary_context = false;
 
-    commands.spawn((Camera2d, PrimaryEguiContext));
+    commands.spawn((Camera2d, CompositingSpace::Srgb, PrimaryEguiContext));
 
     let size = Extent3d {
         width: 256,
@@ -108,6 +108,7 @@ fn setup_system(
     ));
     commands.spawn((
         Camera2d,
+        CompositingSpace::Srgb,
         Camera {
             order: 1,
             ..default()
@@ -119,6 +120,7 @@ fn setup_system(
 
     commands.spawn((
         Camera2d,
+        CompositingSpace::Srgb,
         Camera {
             order: 2,
             ..default()
@@ -289,7 +291,8 @@ fn ui_system(
 }
 
 fn render_to_image_ui_system<C: Component>(
-    mut app_state: ResMut<AppState>,
+    // Texture handles belong to the context that allocated them.
+    mut color_test: Local<ColorTest>,
     mut context: Single<&mut EguiContext, With<C>>,
 ) {
     let ctx = context.get_mut();
@@ -302,7 +305,7 @@ fn render_to_image_ui_system<C: Component>(
     );
     egui::CentralPanel::default().show(&mut viewport_ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            app_state.color_test.ui(ui);
+            color_test.ui(ui);
         });
     });
 }

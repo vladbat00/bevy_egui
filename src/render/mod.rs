@@ -6,14 +6,14 @@ use std::{
 
 use crate::{EguiOutput, EguiPixelsPerPoint, EguiRenderOutput};
 use bevy_asset::{Handle, RenderAssetUsages, uuid_handle};
-use bevy_camera::{Camera, Hdr};
+use bevy_camera::Camera;
 use bevy_ecs::{
     component::Component,
     entity::Entity,
     entity_disabling::Disabled,
     query::Has,
     resource::Resource,
-    system::{Commands, Local, ResMut},
+    system::{Commands, Local, Res, ResMut},
     world::{FromWorld, World},
 };
 use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -22,6 +22,7 @@ use bevy_mesh::VertexBufferLayout;
 use bevy_platform::collections::HashSet;
 use bevy_render::{
     MainWorld,
+    camera::CameraMainPassTextureFormats,
     render_phase::TrackedRenderPass,
     render_resource::{
         BindGroupLayoutEntries, FragmentState, RenderPipelineDescriptor, SpecializedRenderPipeline,
@@ -76,6 +77,7 @@ pub struct EguiViewTarget(pub Entity);
 pub fn extract_egui_camera_view_system(
     mut commands: Commands,
     mut world: ResMut<MainWorld>,
+    main_pass_formats: Res<CameraMainPassTextureFormats>,
     mut live_entities: Local<HashSet<RetainedViewEntity>>,
 ) {
     live_entities.clear();
@@ -85,19 +87,11 @@ pub fn extract_egui_camera_view_system(
         &Camera,
         &EguiOutput,
         &mut EguiRenderOutput,
-        Has<Hdr>,
         Has<Disabled>,
     )>();
 
-    for (
-        main_entity,
-        render_entity,
-        camera,
-        egui_output,
-        mut egui_render_output,
-        hdr,
-        is_disabled,
-    ) in &mut q.iter_mut(&mut world)
+    for (main_entity, render_entity, camera, egui_output, mut egui_render_output, is_disabled) in
+        &mut q.iter_mut(&mut world)
     {
         // Move Egui shapes and textures out of the main world into the render one.
         let egui_render_output = std::mem::take(egui_render_output.as_mut());
@@ -115,7 +109,10 @@ pub fn extract_egui_camera_view_system(
         const EGUI_CAMERA_SUBVIEW: u32 = 2095931312;
         const UI_CAMERA_TRANSFORM_OFFSET: f32 = -0.1;
 
-        if let Some(physical_viewport_rect) = camera.physical_viewport_rect() {
+        if let (Some(physical_viewport_rect), Some(&target_format)) = (
+            camera.physical_viewport_rect(),
+            main_pass_formats.get(&render_entity),
+        ) {
             // Use a projection matrix with the origin in the top left instead of the bottom left that comes with OrthographicProjection.
             let projection_matrix = orthographic(
                 0.0,
@@ -142,11 +139,7 @@ pub fn extract_egui_camera_view_system(
                             UI_CAMERA_FAR + UI_CAMERA_TRANSFORM_OFFSET,
                         ),
                         clip_from_world: None,
-                        target_format: if hdr {
-                            TextureFormat::Rgba16Float
-                        } else {
-                            TextureFormat::Rgba8UnormSrgb
-                        },
+                        target_format,
                         viewport: UVec4::from((
                             physical_viewport_rect.min,
                             physical_viewport_rect.size(),
@@ -305,8 +298,7 @@ impl EguiPipeline {
 /// Key for specialized pipeline.
 #[derive(PartialEq, Eq, Hash, Clone, Copy)]
 pub struct EguiPipelineKey {
-    /// It uses `TextureFormat::Rgba16Float` for cameras with HDR enabled,
-    /// otherwise it defaults to `TextureFormat::Rgba8UnormSrgb`.
+    /// The camera's main pass texture format, including its compositing space.
     pub target_format: TextureFormat,
 }
 
@@ -320,6 +312,13 @@ impl SpecializedRenderPipeline for EguiPipeline {
         if let Some(bindless) = self.bindless {
             shader_defs.push(ShaderDefVal::UInt("BINDLESS".into(), u32::from(bindless)));
             immediate_size = 4;
+        }
+
+        if matches!(
+            key.target_format,
+            TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm
+        ) {
+            shader_defs.push("GAMMA_FRAMEBUFFER".into());
         }
 
         RenderPipelineDescriptor {
@@ -395,9 +394,7 @@ pub(crate) fn color_image_as_bevy_image(
     let pixels = egui_image
         .pixels
         .iter()
-        // We unmultiply Egui textures to premultiply them later in the fragment shader.
-        // As user textures loaded as Bevy assets are not premultiplied (and there seems to be no
-        // convenient way to convert them to premultiplied ones), we do this with Egui ones.
+        // Preserve egui's gamma-space premultiplied colors, including additive colors.
         .flat_map(|color| color.to_array())
         .collect();
 
